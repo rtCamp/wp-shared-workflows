@@ -13,6 +13,7 @@ Nothing to build, no `package.json`, no `node_modules`. Every file here is YAML 
 - `.github/workflows/cd-*.yml` — opt-in deploy leaves: `github-release`, `wp-org`, `s3`, `built-branch`
 - `.github/workflows/wp-cd.yml` — optional CD orchestrator; fans out to `github-release`, `wp-org` and `s3` by `deploy-target`
 - `.github/workflows/version-monitor.yml` — monthly version-bump check that opens a draft PR
+- `.github/workflows/site-update.yml` — scheduled core/plugin/theme updates for a client site, via the `ghcr.io/rtcamp/plugin-update` image pinned by digest (Dependabot does not bump it)
 - `.github/workflows/ci-self-check.yml` — this repo's own CI
 - `.github/workflows/release.yml`, `pr-title.yml` — this repo's own release automation. These and `ci-self-check.yml` are the only workflows not `on: workflow_call`, so they have no caller example
 - `release-please-config.json`, `.release-please-manifest.json` — release-please config and the current version

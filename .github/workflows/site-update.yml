@@ -1,0 +1,159 @@
+name: Site Update
+
+# Keeps a WordPress site's core, plugins and themes up to date with ghcr.io/rtcamp/plugin-update,
+# in one of two modes:
+#   update  opens PRs with core, plugin and theme updates
+#   merge   merges the approved update PR into production
+# The cron schedules stay in the caller: one file, two crons (see examples/site-update.yml).
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: "Runner for every job, as JSON: a label such as \"ubuntu-latest\" or a label list such as [\"self-hosted\"]. rtCamp private repos pass [\"self-hosted\"]."
+        type: string
+        default: '"ubuntu-latest"'
+      mode:
+        description: "'update' opens update PRs; 'merge' merges the latest update PR into the branch marked 'plugin_update: prod' in .github/hosts.yml."
+        type: string
+        default: "update"
+      pr-type:
+        description: "update mode: 'single' opens one PR for all updates, 'multiple' one PR per plugin."
+        type: string
+        default: "single"
+      pr-on-branch:
+        description: "update mode: comma-separated branches to open update PRs against."
+        type: string
+        default: "main,develop"
+      wp-version-file:
+        description: "update mode: repo file holding the 'WP_VERSION:' line the tool rewrites to bump core. Repos that keep it in their deploy workflow pass that file instead."
+        type: string
+        default: ".github/hosts.yml"
+      notify-email:
+        description: "Address, or Slack channel email, that gets the update report."
+        type: string
+        default: ""
+      timeout-minutes:
+        description: "Job timeout in minutes."
+        type: number
+        default: 60
+    secrets:
+      bot-token:
+        description: "merge mode: token of a bot that may merge into the production branch. The merge runs on it, so the push it makes starts the caller's deploy workflow."
+        required: false
+      ssh-private-key:
+        description: "update mode: SSH key for the server, which the tool reads the live core and plugin versions from."
+        required: false
+      mail-username:
+        description: "SMTP user for the update report."
+        required: true
+      mail-password:
+        description: "SMTP password for the update report."
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # One group per mode: GitHub keeps only the newest pending run in a group, so a shared group
+  # would let a queued update replace a queued production merge.
+  group: site-update-${{ github.repository }}-${{ inputs.mode }}
+  cancel-in-progress: false
+
+# The image is pinned by digest because it receives the bot token and the server SSH key.
+# Dependabot does not track docker:// steps: to take a new plugin-update release, review its
+# changes, then replace both digests.
+jobs:
+  # Two jobs so each mode gets only the token permissions it uses. update also catches an invalid
+  # mode, so a typo fails instead of skipping both jobs.
+  update:
+    name: Open update PRs
+    if: inputs.mode != 'merge'
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    # The tool pushes a branch and opens PRs with the workflow token.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check mode
+        shell: bash
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          if [ "$MODE" != update ]; then
+            echo "::error::mode must be update or merge, got '$MODE'"
+            exit 1
+          fi
+
+      # The tool clones the repo itself and only looks under .github/workflows/, so hand it the
+      # file as a path relative to that folder (.github/hosts.yml becomes ../hosts.yml).
+      - name: Locate the WP_VERSION file
+        id: wpfile
+        shell: bash
+        env:
+          WP_VERSION_FILE: ${{ inputs.wp-version-file }}
+        run: |
+          set -euo pipefail
+          rel="$(realpath -m --relative-to="$PWD/.github/workflows" "$PWD/$WP_VERSION_FILE")"
+          echo "WP_VERSION file: $WP_VERSION_FILE (passed to the tool as $rel)"
+          echo "rel=$rel" >> "$GITHUB_OUTPUT"
+
+      - name: Open update PRs
+        uses: docker://ghcr.io/rtcamp/plugin-update@sha256:bb083129b515cc545397285fbbf715e4d9220bf996698cf410097b46dde26da2  # v1 on 2026-11-23
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SSH_PRIVATE_KEY: ${{ secrets.ssh-private-key }}
+          GH_PR_TYPE: ${{ inputs.pr-type }}
+          GH_PR_ON_BRANCH: ${{ inputs.pr-on-branch }}
+          WP_UPDATE_FILE_NAME: ${{ steps.wpfile.outputs.rel }}
+          SLACK_EMAIL: ${{ inputs.notify-email }}
+          MAIL_USERNAME: ${{ secrets.mail-username }}
+          MAIL_PASSWORD: ${{ secrets.mail-password }}
+
+      # The image runs as root, so a reused self-hosted workspace keeps root-owned files the next
+      # job cannot remove.
+      - name: Clean the workspace on self-hosted runners
+        if: always() && runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo find "$GITHUB_WORKSPACE" -mindepth 1 -delete
+
+  merge:
+    name: Merge update PR
+    if: inputs.mode == 'merge'
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    # The merge runs on the bot token, so the workflow token needs nothing beyond read.
+    permissions:
+      contents: read
+    steps:
+      # Expression == ignores case, so MERGE or Merge also lands here; only the exact value runs.
+      - name: Check mode and bot token
+        shell: bash
+        env:
+          MODE: ${{ inputs.mode }}
+          HAS_BOT_TOKEN: ${{ secrets.bot-token != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$MODE" != merge ]; then
+            echo "::error::mode must be update or merge, got '$MODE'"
+            exit 1
+          fi
+          if [ "$HAS_BOT_TOKEN" != true ]; then
+            echo "::error::merge mode needs the bot-token secret"
+            exit 1
+          fi
+
+      - name: Merge the update PR into production
+        uses: docker://ghcr.io/rtcamp/plugin-update@sha256:bb083129b515cc545397285fbbf715e4d9220bf996698cf410097b46dde26da2  # v1 on 2026-11-23
+        env:
+          GITHUB_TOKEN: ${{ secrets.bot-token }}
+          GH_PROD_MERGE_ONLY: "Yes"
+          SLACK_EMAIL: ${{ inputs.notify-email }}
+          MAIL_USERNAME: ${{ secrets.mail-username }}
+          MAIL_PASSWORD: ${{ secrets.mail-password }}
+
+      - name: Clean the workspace on self-hosted runners
+        if: always() && runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo find "$GITHUB_WORKSPACE" -mindepth 1 -delete
