@@ -1,0 +1,18 @@
+name: PR cleanup
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  cleanup:
+    permissions:
+      actions: write
+      contents: write
+    uses: rtCamp/wp-shared-workflows/.github/workflows/ci-pr-cleanup.yml@v1
+    with:
+      pr-number: ${{ github.event.pull_request.number }}
+      head-ref: ${{ github.event.pull_request.head.ref }}
+      head-repo-id: ${{ github.event.pull_request.head.repo.id }}
