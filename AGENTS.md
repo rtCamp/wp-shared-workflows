@@ -8,7 +8,7 @@ Nothing to build, no `package.json`, no `node_modules`. Every file here is YAML 
 
 ### Key Directories
 
-- `.github/workflows/ci-*.yml` — CI leaves: `detect-changes`, `lint-{css,js,php}`, `test-{js,php,a11y}`, `build`, `build-artifact-gate`, `test-build-artifact`
+- `.github/workflows/ci-*.yml` — CI leaves: `detect-changes`, `lint-{css,js,php}`, `test-{js,php,a11y}`, `build`, `build-artifact-gate`, `test-build-artifact`, `playground-preview`
 - `.github/workflows/wp-ci.yml` — CI orchestrator; composes the leaves and routes by `project-type`
 - `.github/workflows/cd-*.yml` — opt-in deploy leaves: `github-release`, `wp-org`, `s3`, `built-branch`
 - `.github/workflows/wp-cd.yml` — optional CD orchestrator; fans out to `github-release`, `wp-org` and `s3` by `deploy-target`
