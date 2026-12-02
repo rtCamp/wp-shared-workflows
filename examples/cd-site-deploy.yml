@@ -12,7 +12,7 @@ jobs:
   deploy:
     uses: rtCamp/wp-shared-workflows/.github/workflows/cd-site-deploy.yml@v1
     with:
-      node-build-directory: wp-content/themes/acme-theme
+      node-build-directory: themes/acme-theme
       node-build-command: npm ci && npm run build:prod
       slack-channel: acme-deploys
     secrets:

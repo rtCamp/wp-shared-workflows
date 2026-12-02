@@ -19,7 +19,7 @@ on:
         type: boolean
         default: false
       php-version:
-        description: "PHP version on the server, used to pick a compatible cachetool. Leave empty for the deploy action's default."
+        description: "PHP version for php-build-command and for picking a cachetool that matches the server. Leave empty to build on the deploy action's PHP 7.4."
         type: string
         default: ""
       node-version:
@@ -27,7 +27,7 @@ on:
         type: string
         default: ""
       node-build-directory:
-        description: "Directory to run node-build-command in, relative to the repo root. Leave empty for the repo root."
+        description: "Directory to run node-build-command in, relative to the repo root, which is deployed as wp-content (e.g. themes/acme-theme). Leave empty for the repo root."
         type: string
         default: ""
       node-build-command:
@@ -36,6 +36,10 @@ on:
         default: ""
       php-build-command:
         description: "PHP build command, e.g. 'composer install --no-dev'. Leave empty to skip the PHP build."
+        type: string
+        default: ""
+      php-build-directory:
+        description: "Directory to run php-build-command in, relative to the repo root (e.g. plugins/acme-plugin). Leave empty for the repo root."
         type: string
         default: ""
       mu-plugins-url:
@@ -107,42 +111,24 @@ jobs:
         with:
           persist-credentials: false
 
-      # The deploy action reads its settings from env vars and treats an empty one differently
-      # from an unset one, so only the inputs a caller actually set are exported.
-      - name: Export deploy settings
-        shell: bash
-        env:
-          IN_WP_VERSION: ${{ inputs.wp-version }}
-          IN_WP_MINOR_UPDATE: ${{ inputs.wp-minor-update && 'true' || '' }}
-          IN_PHP_VERSION: ${{ inputs.php-version }}
-          IN_NODE_VERSION: ${{ inputs.node-version }}
-          IN_NODE_BUILD_DIRECTORY: ${{ inputs.node-build-directory }}
-          IN_NODE_BUILD_COMMAND: ${{ inputs.node-build-command }}
-          IN_PHP_BUILD_COMMAND: ${{ inputs.php-build-command }}
-          IN_MU_PLUGINS_URL: ${{ inputs.mu-plugins-url }}
-          IN_SKIP_WP_TASKS: ${{ inputs.skip-wp-tasks && 'true' || '' }}
-          IN_JUMPHOST_SERVER: ${{ inputs.jumphost-server }}
-        run: |
-          set -euo pipefail
-          for name in WP_VERSION WP_MINOR_UPDATE PHP_VERSION NODE_VERSION NODE_BUILD_DIRECTORY \
-                      NODE_BUILD_COMMAND PHP_BUILD_COMMAND MU_PLUGINS_URL SKIP_WP_TASKS JUMPHOST_SERVER; do
-            var="IN_$name"
-            value="${!var}"
-            [ -n "$value" ] || continue
-            # A newline would let one value write extra variables into GITHUB_ENV.
-            if [[ "$value" == *$'\n'* ]]; then
-              echo "::error::input for $name must be a single line"
-              exit 1
-            fi
-            echo "$name=$value" >> "$GITHUB_ENV"
-            echo "Set $name"
-          done
-
       - name: Deploy
         uses: rtCamp/action-deploy-wordpress@5e86d60c4593a2cab0e40459286cd7b24f2386ee  # v3.4.3
         env:
           SSH_PRIVATE_KEY: ${{ secrets.ssh-private-key }}
           SUBMODULE_DEPLOY_KEY: ${{ secrets.submodule-deploy-key }}
+          WP_VERSION: ${{ inputs.wp-version }}
+          WP_MINOR_UPDATE: ${{ inputs.wp-minor-update && 'true' || '' }}
+          PHP_VERSION: ${{ inputs.php-version }}
+          NODE_VERSION: ${{ inputs.node-version }}
+          NODE_BUILD_DIRECTORY: ${{ inputs.node-build-directory }}
+          NODE_BUILD_COMMAND: ${{ inputs.node-build-command }}
+          PHP_BUILD_COMMAND: ${{ inputs.php-build-command }}
+          # The Node build leaves the action in node-build-directory, so the PHP build gets an
+          # absolute path. Container actions always see the workspace at /github/workspace.
+          PHP_BUILD_DIRECTORY: /github/workspace/${{ inputs.php-build-directory }}
+          MU_PLUGINS_URL: ${{ inputs.mu-plugins-url }}
+          SKIP_WP_TASKS: ${{ inputs.skip-wp-tasks && 'true' || '' }}
+          JUMPHOST_SERVER: ${{ inputs.jumphost-server }}
 
       - name: Notify Slack
         if: always() && inputs.slack-channel != '' && steps.slack-check.outcome == 'success'
