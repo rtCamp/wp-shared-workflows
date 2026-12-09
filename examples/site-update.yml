@@ -1,0 +1,31 @@
+name: Site update
+
+on:
+  schedule:
+    - cron: "30 8 * * 3"
+    - cron: "30 8 * * 2"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "update or merge"
+        type: choice
+        options: [update, merge]
+        default: update
+
+permissions:
+  contents: read
+
+jobs:
+  site-update:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: rtCamp/wp-shared-workflows/.github/workflows/site-update.yml@v1
+    with:
+      mode: ${{ github.event.schedule == '30 8 * * 2' && 'merge' || inputs.mode || 'update' }}
+      notify-email: acme-updates@example.com
+    secrets:
+      bot-token: ${{ secrets.BOT_TOKEN }}
+      ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
+      mail-username: ${{ secrets.MAIL_USERNAME }}
+      mail-password: ${{ secrets.MAIL_PASSWORD }}
