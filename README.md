@@ -75,6 +75,7 @@ you can copy as-is.
 | [`ci-build.yml`](.github/workflows/ci-build.yml) | Production build + optional artifact upload | [example](examples/ci-build.yml) |
 | [`ci-build-artifact-gate.yml`](.github/workflows/ci-build-artifact-gate.yml) | Fails a PR that commits build output | [example](examples/ci-build-artifact-gate.yml) |
 | [`ci-test-build-artifact.yml`](.github/workflows/ci-test-build-artifact.yml) | Boots the packaged artifact in real WordPress | [example](examples/ci-test-build-artifact.yml) |
+| [`ci-playground-preview.yml`](.github/workflows/ci-playground-preview.yml) | Posts a WordPress Playground preview link on a PR from the bundle `ci-test-e2e.yml` uploads. Public repos only; call it from `workflow_run` | [example](examples/ci-playground-preview.yml) |
 
 ### CD
 
