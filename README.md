@@ -88,6 +88,7 @@ one `wp-cd.yml` call.
 | [`cd-wp-org.yml`](.github/workflows/cd-wp-org.yml) | WordPress.org SVN deploy | [example](examples/cd-wp-org.yml) |
 | [`cd-s3.yml`](.github/workflows/cd-s3.yml) | S3 upload + optional CloudFront invalidation | [example](examples/cd-s3.yml) |
 | [`cd-built-branch.yml`](.github/workflows/cd-built-branch.yml) | Force-pushes source + generated output to a deploy branch | [example](examples/cd-built-branch.yml) |
+| [`cd-site-deploy.yml`](.github/workflows/cd-site-deploy.yml) | Deploys a WordPress site over SSH to the hosts in `.github/hosts.yml`, with an optional Slack notice | [example](examples/cd-site-deploy.yml) |
 
 #### With release-please
 

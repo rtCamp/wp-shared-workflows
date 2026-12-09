@@ -1,0 +1,150 @@
+name: CD / Site Deploy
+
+# Deploys a WordPress site over SSH with rtCamp/action-deploy-wordpress. Which branch goes to which
+# server lives in the caller's .github/hosts.yml, which the action reads; the caller's
+# `on: push: branches` decides which branches deploy at all.
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: "Runner for every job, as JSON: a label such as \"ubuntu-latest\" or a label list such as [\"self-hosted\"]. rtCamp private repos pass [\"self-hosted\"]."
+        type: string
+        default: '"ubuntu-latest"'
+      wp-version:
+        description: "WordPress version to deploy. Leave empty for the deploy action's default (latest). A WP_VERSION in .github/hosts.yml wins over this."
+        type: string
+        default: ""
+      wp-minor-update:
+        description: "Deploy the latest minor release of wp-version."
+        type: boolean
+        default: false
+      php-version:
+        description: "PHP version for php-build-command and for picking a cachetool that matches the server. Leave empty to build on the deploy action's PHP 7.4."
+        type: string
+        default: ""
+      node-version:
+        description: "Node.js version for node-build-command. Leave empty for the deploy action's built-in version."
+        type: string
+        default: ""
+      node-build-directory:
+        description: "Directory to run node-build-command in, relative to the repo root, which is deployed as wp-content (e.g. themes/acme-theme). Leave empty for the repo root."
+        type: string
+        default: ""
+      node-build-command:
+        description: "Front-end build command, e.g. 'npm ci && npm run build:prod'. Leave empty to skip the Node build."
+        type: string
+        default: ""
+      php-build-command:
+        description: "PHP build command, e.g. 'composer install --no-dev'. Leave empty to skip the PHP build."
+        type: string
+        default: ""
+      php-build-directory:
+        description: "Directory to run php-build-command in, relative to the repo root (e.g. plugins/acme-plugin). Leave empty for the repo root."
+        type: string
+        default: ""
+      mu-plugins-url:
+        description: "'vip', or the git URL of a mu-plugins repo to clone. Leave empty for none."
+        type: string
+        default: ""
+      skip-wp-tasks:
+        description: "Skip the WordPress-specific deploy tasks."
+        type: boolean
+        default: false
+      jumphost-server:
+        description: "Jump host to reach the server through. Leave empty to connect directly."
+        type: string
+        default: ""
+      slack-channel:
+        description: "Slack channel for the deploy notice. Leave empty to send none."
+        type: string
+        default: ""
+      timeout-minutes:
+        description: "Job timeout in minutes."
+        type: number
+        default: 30
+    secrets:
+      ssh-private-key:
+        description: "Deploy key with SSH access to the hosts in .github/hosts.yml."
+        required: true
+      submodule-deploy-key:
+        description: "Read-only deploy key for one private submodule."
+        required: false
+      composer-auth:
+        description: "Composer auth JSON (the COMPOSER_AUTH format) so php-build-command can install private packages."
+        required: false
+      slack-webhook:
+        description: "Slack incoming webhook. Required when slack-channel is set."
+        required: false
+
+permissions:
+  contents: read
+
+# One deploy per branch at a time, and never cancel one halfway through.
+concurrency:
+  group: site-deploy-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      # A reused self-hosted workspace can hold files a previous job's container left root-owned.
+      - name: Own the workspace on self-hosted runners
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$(id -u):$(id -g)" "$(dirname "$GITHUB_WORKSPACE")"
+
+      # Fail before deploying, not after, when the notice could never be sent.
+      - name: Check Slack settings
+        id: slack-check
+        if: inputs.slack-channel != ''
+        shell: bash
+        env:
+          HAS_WEBHOOK: ${{ secrets.slack-webhook != '' }}
+        run: |
+          if [ "$HAS_WEBHOOK" != "true" ]; then
+            echo "::error::slack-channel is set but the slack-webhook secret is empty"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Deploy
+        uses: rtCamp/action-deploy-wordpress@5e86d60c4593a2cab0e40459286cd7b24f2386ee  # v3.4.3
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.ssh-private-key }}
+          SUBMODULE_DEPLOY_KEY: ${{ secrets.submodule-deploy-key }}
+          WP_VERSION: ${{ inputs.wp-version }}
+          WP_MINOR_UPDATE: ${{ inputs.wp-minor-update && 'true' || '' }}
+          PHP_VERSION: ${{ inputs.php-version }}
+          NODE_VERSION: ${{ inputs.node-version }}
+          NODE_BUILD_DIRECTORY: ${{ inputs.node-build-directory }}
+          NODE_BUILD_COMMAND: ${{ inputs.node-build-command }}
+          PHP_BUILD_COMMAND: ${{ inputs.php-build-command }}
+          COMPOSER_AUTH: ${{ secrets.composer-auth }}
+          # The Node build leaves the action in node-build-directory, so the PHP build gets an
+          # absolute path. Container actions always see the workspace at /github/workspace.
+          PHP_BUILD_DIRECTORY: /github/workspace/${{ inputs.php-build-directory }}
+          MU_PLUGINS_URL: ${{ inputs.mu-plugins-url }}
+          SKIP_WP_TASKS: ${{ inputs.skip-wp-tasks && 'true' || '' }}
+          JUMPHOST_SERVER: ${{ inputs.jumphost-server }}
+
+      - name: Notify Slack
+        if: always() && inputs.slack-channel != '' && steps.slack-check.outcome == 'success'
+        uses: rtCamp/action-slack-notify@06cc13f74fa8d4d2296c09455d91e9453e4025f4  # v2.4.1
+        env:
+          SLACK_CHANNEL: ${{ inputs.slack-channel }}
+          SLACK_WEBHOOK: ${{ secrets.slack-webhook }}
+          SLACK_COLOR: ${{ job.status }}
+
+      # The deploy action runs as root in a container, so a reused self-hosted workspace keeps
+      # root-owned files the next job cannot remove.
+      - name: Clean the workspace on self-hosted runners
+        if: always() && runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo find "$GITHUB_WORKSPACE" -mindepth 1 -delete
