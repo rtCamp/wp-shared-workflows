@@ -25,7 +25,7 @@ on:
         type: string
         default: "main,develop"
       wp-version-file:
-        description: "update mode: repo file holding the 'WP_VERSION:' line the tool rewrites to bump core. Repos that keep it in their deploy workflow pass that file instead."
+        description: "update mode: repo file with one unindented 'WP_VERSION: x.y.z' line the tool rewrites to bump core. Not under .github/workflows/: the workflow token cannot push there."
         type: string
         default: ".github/hosts.yml"
       notify-email:
@@ -38,7 +38,7 @@ on:
         default: 60
     secrets:
       bot-token:
-        description: "merge mode: token of a bot that may merge into the production branch. The merge runs on it, so the push it makes starts the caller's deploy workflow."
+        description: "merge mode: token of a bot that may merge into the production branch. The bot approves the update PR, then merges it, so the push it makes starts the caller's deploy workflow."
         required: false
       ssh-private-key:
         description: "update mode: SSH key for the server, which the tool reads the live core and plugin versions from."
@@ -88,15 +88,50 @@ jobs:
 
       # The tool clones the repo itself and only looks under .github/workflows/, so hand it the
       # file as a path relative to that folder (.github/hosts.yml becomes ../hosts.yml).
-      - name: Locate the WP_VERSION file
+      # The tool fails open: a file it cannot bump still passes the job, so check it here first.
+      # It reads the version with `grep 'WP_VERSION:' | sed 's/WP_VERSION:\s*//'`, which keeps any
+      # indentation and joins several matches, so it needs exactly one unindented line. A file under
+      # .github/workflows/ cannot be pushed with the workflow token. The tool clones into the
+      # workspace and needs it empty, so read the file over the API instead of checking it out.
+      - name: Check the WP_VERSION file
         id: wpfile
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           WP_VERSION_FILE: ${{ inputs.wp-version-file }}
+          PR_ON_BRANCH: ${{ inputs.pr-on-branch }}
         run: |
           set -euo pipefail
-          rel="$(realpath -m --relative-to="$PWD/.github/workflows" "$PWD/$WP_VERSION_FILE")"
-          echo "WP_VERSION file: $WP_VERSION_FILE (passed to the tool as $rel)"
+          path="$(realpath -m --relative-to="$PWD" "$PWD/$WP_VERSION_FILE")"
+          case "$path" in
+            ../* | ..)
+              echo "::error::wp-version-file '$WP_VERSION_FILE' is outside the repository"
+              exit 1
+              ;;
+            .github/workflows/*)
+              echo "::error::wp-version-file '$WP_VERSION_FILE' is under .github/workflows/, which the workflow token cannot push to. Move WP_VERSION to .github/hosts.yml."
+              exit 1
+              ;;
+          esac
+          failed=0
+          IFS=',' read -ra branches <<< "$PR_ON_BRANCH"
+          for branch in "${branches[@]}"; do
+            branch="$(echo "$branch" | xargs)"
+            [ -n "$branch" ] || continue
+            if ! content="$(gh api -X GET "repos/$GITHUB_REPOSITORY/contents/$path" -f ref="$branch" -H "Accept: application/vnd.github.raw")"; then
+              echo "::error::$path is missing on $branch"
+              failed=1
+              continue
+            fi
+            matches="$(grep -c 'WP_VERSION:' <<< "$content" || true)"
+            if [ "$matches" != 1 ] || ! grep -Eq '^WP_VERSION:[[:space:]]*[0-9][0-9.]*$' <<< "$content"; then
+              echo "::error::$path on $branch needs exactly one unindented 'WP_VERSION: x.y.z' line, found $matches 'WP_VERSION:' line(s)"
+              failed=1
+            fi
+          done
+          [ "$failed" = 0 ] || exit 1
+          rel="$(realpath -m --relative-to="$PWD/.github/workflows" "$PWD/$path")"
+          echo "WP_VERSION file: $path (passed to the tool as $rel)"
           echo "rel=$rel" >> "$GITHUB_OUTPUT"
 
       - name: Open update PRs
@@ -148,6 +183,8 @@ jobs:
         uses: docker://ghcr.io/rtcamp/plugin-update@sha256:bb083129b515cc545397285fbbf715e4d9220bf996698cf410097b46dde26da2  # v1 on 2026-11-23
         env:
           GITHUB_TOKEN: ${{ secrets.bot-token }}
+          # The bot approves the update PR before merging it, as repos using the image do today.
+          GITHUB_APPROVER_TOKEN: ${{ secrets.bot-token }}
           GH_PROD_MERGE_ONLY: "Yes"
           SLACK_EMAIL: ${{ inputs.notify-email }}
           MAIL_USERNAME: ${{ secrets.mail-username }}
