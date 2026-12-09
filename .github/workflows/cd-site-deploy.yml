@@ -69,6 +69,9 @@ on:
       submodule-deploy-key:
         description: "Read-only deploy key for one private submodule."
         required: false
+      composer-auth:
+        description: "Composer auth JSON (the COMPOSER_AUTH format) so php-build-command can install private packages."
+        required: false
       slack-webhook:
         description: "Slack incoming webhook. Required when slack-channel is set."
         required: false
@@ -123,6 +126,7 @@ jobs:
           NODE_BUILD_DIRECTORY: ${{ inputs.node-build-directory }}
           NODE_BUILD_COMMAND: ${{ inputs.node-build-command }}
           PHP_BUILD_COMMAND: ${{ inputs.php-build-command }}
+          COMPOSER_AUTH: ${{ secrets.composer-auth }}
           # The Node build leaves the action in node-build-directory, so the PHP build gets an
           # absolute path. Container actions always see the workspace at /github/workspace.
           PHP_BUILD_DIRECTORY: /github/workspace/${{ inputs.php-build-directory }}
