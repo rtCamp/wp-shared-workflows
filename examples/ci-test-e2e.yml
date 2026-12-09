@@ -1,0 +1,17 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-e2e:
+    uses: rtCamp/wp-shared-workflows/.github/workflows/ci-test-e2e.yml@v1
+    with:
+      working-dir: plugins/acme-blocks
+      plugin-slug: acme-blocks
+      playground-preview: true
