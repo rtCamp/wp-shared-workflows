@@ -1,0 +1,155 @@
+name: CI / PR Cleanup
+
+# Cancels a closed PR's runs, then deletes their Actions artifacts and the WordPress Playground
+# preview zips that ci-playground-preview.yml published. Callers trigger it on pull_request_target
+# (closed), so fork PRs get a token that can delete. It never checks out, builds or runs PR code.
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: "Runner for every job, as JSON: a label such as \"ubuntu-latest\" or a label list such as [\"self-hosted\"]. rtCamp private repos pass [\"self-hosted\"]."
+        type: string
+        default: '"ubuntu-latest"'
+      pr-number:
+        description: "Number of the closed pull request."
+        type: number
+        required: true
+      head-ref:
+        description: "Head branch of the pull request."
+        type: string
+        required: true
+      head-repo-id:
+        description: "ID of the head repository. Empty (for example a deleted fork) skips deleting Actions artifacts."
+        type: string
+        default: ""
+      release-tag:
+        description: "Release holding the Playground preview zips. Empty skips deleting release assets."
+        type: string
+        default: "ci-artifacts"
+
+permissions: {}
+
+jobs:
+  cleanup:
+    name: Delete PR Artifacts
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - name: Cancel PR runs and delete their Actions artifacts
+        if: inputs.head-repo-id != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
+        env:
+          HEAD_REF: ${{ inputs.head-ref }}
+          HEAD_REPO_ID: ${{ inputs.head-repo-id }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const headRepoId = Number(process.env.HEAD_REPO_ID);
+
+            // Match the head repository too, so a fork branch with the same name is left alone.
+            const runs = (
+              await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
+                owner,
+                repo,
+                event: 'pull_request',
+                branch: process.env.HEAD_REF,
+                per_page: 100,
+              })
+            ).filter((r) => r.head_repository?.id === headRepoId);
+
+            // Closing a PR doesn't cancel its runs. A run that later succeeds would republish the preview.
+            for (const run of runs.filter((r) => r.status !== 'completed')) {
+              core.info(`Cancelling run ${run.id}`);
+              try {
+                await github.rest.actions.cancelWorkflowRun({ owner, repo, run_id: run.id });
+              } catch (error) {
+                // 409: the run already finished.
+                if (error.status !== 409) {
+                  throw error;
+                }
+              }
+            }
+
+            // A preview publisher that saw the PR open may still be uploading, so wait for those (`workflow_run`) too.
+            const { data: triggered } = await github.rest.actions.listWorkflowRunsForRepo({
+              owner,
+              repo,
+              event: 'workflow_run',
+              per_page: 100,
+            });
+
+            // `workflow_run` runs report the default branch, not the PR's, so pick out previews by the job
+            // names ci-playground-preview.yml uses. A queued run with no jobs yet is kept, to be safe.
+            const previewJob = /(^| \/ )(Prepare Blueprint|Publish Preview)( \/ |$)/;
+            const previews = [];
+            for (const run of triggered.workflow_runs.filter((r) => r.status !== 'completed')) {
+              const { data } = await github.rest.actions.listJobsForWorkflowRun({ owner, repo, run_id: run.id, per_page: 100 });
+              if (!data.jobs.length || data.jobs.some((job) => previewJob.test(job.name))) {
+                previews.push(run);
+              }
+            }
+
+            // Cancelling is asynchronous: wait for the runs to stop, so none uploads an artifact after the deletion below.
+            const deadline = Date.now() + 5 * 60 * 1000;
+            let active = [...runs, ...previews].filter((r) => r.status !== 'completed').map((r) => r.id);
+            while (active.length && Date.now() < deadline) {
+              await new Promise((resolve) => setTimeout(resolve, 10_000));
+              const current = await Promise.all(
+                active.map((run_id) => github.rest.actions.getWorkflowRun({ owner, repo, run_id }))
+              );
+              active = current.filter(({ data }) => data.status !== 'completed').map(({ data }) => data.id);
+            }
+            if (active.length) {
+              core.warning(`Runs still active after 5 minutes, so they may upload artifacts later: ${active.join(', ')}`);
+            }
+
+            for (const run of runs) {
+              const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                owner,
+                repo,
+                run_id: run.id,
+                per_page: 100,
+              });
+
+              for (const artifact of artifacts.filter((a) => !a.expired)) {
+                core.info(`Deleting artifact ${artifact.name} from run ${run.id}`);
+                await github.rest.actions.deleteArtifact({ owner, repo, artifact_id: artifact.id });
+              }
+            }
+
+      - name: Delete Playground preview zips
+        if: inputs.release-tag != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const prefix = `pr-${process.env.PR_NUMBER}-`;
+
+            let release;
+            try {
+              ({ data: release } = await github.rest.repos.getReleaseByTag({ owner, repo, tag: process.env.RELEASE_TAG }));
+            } catch (error) {
+              if (error.status === 404) {
+                core.info(`No ${process.env.RELEASE_TAG} release found, nothing to delete.`);
+                return;
+              }
+              throw error;
+            }
+
+            const assets = await github.paginate(github.rest.repos.listReleaseAssets, {
+              owner,
+              repo,
+              release_id: release.id,
+              per_page: 100,
+            });
+
+            for (const asset of assets.filter((a) => a.name.startsWith(prefix))) {
+              core.info(`Deleting release asset ${asset.name}`);
+              await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
+            }
