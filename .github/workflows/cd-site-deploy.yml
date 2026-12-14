@@ -70,7 +70,7 @@ on:
         description: "Read-only deploy key for one private submodule."
         required: false
       composer-auth:
-        description: "Composer auth JSON (the COMPOSER_AUTH format) so php-build-command can install private packages."
+        description: "Composer auth JSON, passed to php-build-command as COMPOSER_AUTH so composer install can fetch private packages, e.g. {\"bearer\":{\"packages.example.com\":\"<token>\"}}."
         required: false
       slack-webhook:
         description: "Slack incoming webhook. Required when slack-channel is set."
