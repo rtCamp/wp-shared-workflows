@@ -164,6 +164,7 @@ With immutable releases enabled, a published release takes no new assets. Set `"
 | Workflow | What it does | Example |
 |---|---|---|
 | [`version-monitor.yml`](.github/workflows/version-monitor.yml) | Monthly version-bump check that opens a draft PR | [example](examples/version-monitor.yml) |
+| [`site-update.yml`](.github/workflows/site-update.yml) | Scheduled WordPress core, plugin and theme updates for a client site: opens update PRs, then merges the approved one into production | [example](examples/site-update.yml) |
 
 ## Versioning
 
