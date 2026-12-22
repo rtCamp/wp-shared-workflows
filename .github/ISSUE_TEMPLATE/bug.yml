@@ -7,20 +7,21 @@ body:
   - type: markdown
     attributes:
       value: >-
-        Only the first field is required. This repository is public, so leave
-        out secrets, client names and private URLs.
+        Found a security issue? Please
+        [report it privately](https://github.com/rtCamp/wp-shared-workflows/security/advisories/new)
+        instead.
   - type: textarea
     id: what-happened
     attributes:
       label: What happened?
-      description: What you saw and what you expected. Errors, logs and screenshots can go here.
+      description: What you saw and what you expected. Paste errors, logs or screenshots here, with passwords, keys and private details removed.
     validations:
       required: true
   - type: input
     id: run-link
     attributes:
       label: Run link
-      description: The failing Actions run. If the repository is private, paste the log above instead.
+      description: The failing Actions run. If your repository is private, paste the log above instead.
       placeholder: https://github.com/<owner>/<repo>/actions/runs/<run-id>
     validations:
       required: false

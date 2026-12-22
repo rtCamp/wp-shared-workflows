@@ -4,11 +4,6 @@ type: Feature
 labels:
   - "Type: Feature"
 body:
-  - type: markdown
-    attributes:
-      value: >-
-        Only the first field is required. This repository is public, so leave
-        out secrets, client names and private URLs.
   - type: textarea
     id: problem
     attributes:
