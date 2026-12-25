@@ -1,0 +1,19 @@
+name: Playground preview
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  preview:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: rtCamp/wp-shared-workflows/.github/workflows/ci-playground-preview.yml@v1
+    with:
+      plugin-slug: acme-blocks
+      blueprint-path: plugins/acme-blocks/blueprint.json
