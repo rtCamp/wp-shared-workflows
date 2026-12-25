@@ -55,6 +55,8 @@ Node comes from `.nvmrc` in `working-dir`, then the repository root, falling bac
 `*-command` input per job, each falling back to that job's default when left empty.
 
 JS tests use Jest by default. If your `test:js` script runs Vitest, set `test-js-runner: vitest`.
+The check name then ends in `Vitest` instead of `Jest`, so update any required status check that
+uses the old name.
 
 ## Workflows
 
