@@ -7,9 +7,15 @@ Reusable GitHub Actions workflows for rtCamp WordPress projects. Pure YAML — n
 ```yaml
 # .github/workflows/ci.yml
 name: CI
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ci:
     uses: rtCamp/wp-shared-workflows/.github/workflows/wp-ci.yml@v1
@@ -17,8 +23,20 @@ jobs:
       project-type: plugin   # plugin | theme | package
 ```
 
-That is a complete CI setup: lint CSS/JS/PHP, Jest, PHPUnit, and build — each job gated on what
+That is a complete CI setup: lint CSS/JS/PHP, Jest or Vitest, PHPUnit, and build — each job gated on what
 actually changed, so a docs-only PR runs almost nothing.
+
+Trigger on `pull_request` plus `push` to `main` only. A bare `on: [push, pull_request]` runs
+everything twice for every commit pushed to a pull request branch. The `concurrency` block cancels
+a pull request's superseded run but lets every push to `main` finish, so each merged commit keeps
+its status. A caller with its own `concurrency` block keyed on `github.ref` (with
+`cancel-in-progress: true`) still cancels the first of two quick merges, and the called workflow with
+it: replace that block with the one above.
+
+A pull request that only changes `.github/workflows/` or `.github/actions/` runs every job in the
+preset, with the linters over the whole project, so a workflow change is checked against everything
+it configures. In a repository with existing PHPCS violations, that includes Dependabot's
+`github-actions` bumps.
 
 Every job runs on the runner the caller picks with the `runs-on` input, as JSON. It defaults to
 GitHub-hosted `"ubuntu-latest"`. A reusable workflow's jobs run in the calling repository, so a public
@@ -36,6 +54,10 @@ Node comes from `.nvmrc` in `working-dir`, then the repository root, falling bac
 `node-version` to override it. `wp-ci.yml` also forwards `php-version`, the Composer settings and a
 `*-command` input per job, each falling back to that job's default when left empty.
 
+JS tests use Jest by default. If your `test:js` script runs Vitest, set `test-js-runner: vitest`.
+The check name then ends in `Vitest` instead of `Jest`, so update any required status check that
+uses the old name.
+
 ## Workflows
 
 Each workflow declares its inputs, secrets and outputs in its own `workflow_call` block, and GitHub
@@ -49,9 +71,9 @@ you can copy as-is.
 | [`wp-ci.yml`](.github/workflows/wp-ci.yml) | CI orchestrator. One call per unit; routes to the right jobs for `project-type` | [example](examples/wp-ci.yml) |
 | [`ci-detect-changes.yml`](.github/workflows/ci-detect-changes.yml) | Buckets changed files, exposes per-type counts and file lists | [example](examples/ci-detect-changes.yml) |
 | [`ci-lint-css.yml`](.github/workflows/ci-lint-css.yml) | Stylelint | [example](examples/ci-lint-css.yml) |
-| [`ci-lint-js.yml`](.github/workflows/ci-lint-js.yml) | ESLint + optional `package.json` validation | [example](examples/ci-lint-js.yml) |
+| [`ci-lint-js.yml`](.github/workflows/ci-lint-js.yml) | ESLint + optional `package.json` validation and type-check | [example](examples/ci-lint-js.yml) |
 | [`ci-lint-php.yml`](.github/workflows/ci-lint-php.yml) | PHPCS and optional PHPStan, both annotated via `cs2pr`, with result caches | [example](examples/ci-lint-php.yml) |
-| [`ci-test-js.yml`](.github/workflows/ci-test-js.yml) | Jest | [example](examples/ci-test-js.yml) |
+| [`ci-test-js.yml`](.github/workflows/ci-test-js.yml) | Jest or Vitest | [example](examples/ci-test-js.yml) |
 | [`ci-test-php.yml`](.github/workflows/ci-test-php.yml) | PHPUnit, via `@wordpress/env` or standalone | [example](examples/ci-test-php.yml) |
 | [`ci-test-a11y.yml`](.github/workflows/ci-test-a11y.yml) | pa11y-ci WCAG2AA | [example](examples/ci-test-a11y.yml) |
 | [`ci-build.yml`](.github/workflows/ci-build.yml) | Production build + optional artifact upload | [example](examples/ci-build.yml) |
@@ -157,6 +179,8 @@ Pin a version tag. `@v1` and `@v1.2` are aliases that move forward to compatible
 | `@v1` | Latest `v1.x.y` — recommended |
 | `@v1.2` | Latest patch of the `v1.2` line |
 | `@v1.2.3` | One exact release |
+
+Releases are cut by [release-please](https://github.com/googleapis/release-please) from the Conventional Commits merged to `main`.
 
 Within a major version, inputs are only ever added, and always with a default. Removing or renaming
 an input, or making one required, ships as a new major.

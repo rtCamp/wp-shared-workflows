@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest a new input, output, workflow or behaviour.
+type: Feature
+labels:
+  - "Type: Feature"
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: What you are trying to do, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: The inputs, outputs or steps, if you have them in mind.
+    validations:
+      required: false

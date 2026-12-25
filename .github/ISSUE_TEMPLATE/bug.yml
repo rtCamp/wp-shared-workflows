@@ -1,0 +1,40 @@
+name: Bug report
+description: A reusable workflow fails, misbehaves or rejects a valid caller.
+type: Bug
+labels:
+  - "Type: Bug"
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Found a security issue? Please
+        [report it privately](https://github.com/rtCamp/wp-shared-workflows/security/advisories/new)
+        instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw and what you expected. Paste errors, logs or screenshots here, with passwords, keys and private details removed.
+    validations:
+      required: true
+  - type: input
+    id: run-link
+    attributes:
+      label: Run link
+      description: The failing Actions run. If your repository is private, paste the log above instead.
+      placeholder: https://github.com/<owner>/<repo>/actions/runs/<run-id>
+    validations:
+      required: false
+  - type: textarea
+    id: caller
+    attributes:
+      label: Caller job
+      description: The job that calls the workflow, with its `uses:` and `with:` keys.
+      render: yaml
+      placeholder: |
+        lint-php:
+          uses: rtCamp/wp-shared-workflows/.github/workflows/ci-lint-php.yml@v1
+          with:
+            php-version: "8.3"
+    validations:
+      required: false
