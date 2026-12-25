@@ -128,9 +128,13 @@ on:
         type: string
         default: ""
       phpcs-command:
-        description: "PHPCS binary path or custom command. Leave empty for ci-lint-php.yml's default."
+        description: "PHPCS binary path or custom command. It must forward its arguments to PHPCS. Leave empty for ci-lint-php.yml's default."
         type: string
         default: ""
+      phpcs-ignore-warnings:
+        description: "Pass the job when PHPCS finds only warnings. Set false to fail on warnings, unless your ruleset sets ignore_warnings_on_exit to 1."
+        type: boolean
+        default: true
       phpstan-command:
         description: "Shell command that runs PHPStan when enable-phpstan is true. Leave empty for ci-lint-php.yml's default."
         type: string
@@ -321,6 +325,7 @@ jobs:
       php-version: ${{ inputs.php-version }}
       composer-flags: ${{ inputs.composer-flags }}
       phpcs-command: ${{ inputs.phpcs-command }}
+      phpcs-ignore-warnings: ${{ inputs.phpcs-ignore-warnings }}
       phpstan-command: ${{ inputs.phpstan-command }}
       working-dir: ${{ needs.validate-inputs.outputs.working-dir }}
 
