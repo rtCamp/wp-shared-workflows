@@ -19,12 +19,16 @@ on:
         description: "PHPCS binary path or custom command. It must forward its arguments to PHPCS. Leave empty for 'vendor/bin/phpcs'."
         type: string
         default: ""
+      phpcs-ignore-warnings:
+        description: "Pass the job when PHPCS finds only warnings. Set false to fail on warnings, unless your ruleset sets ignore_warnings_on_exit to 1."
+        type: boolean
+        default: true
       changed-files:
         description: "Newline-separated changed files (ci-detect-changes' php-files). PHP files that still exist are linted file by file; if the list is empty or holds anything else (composer.json, composer.lock, PHPStan config), PHPCS lints the whole project. PHPStan always runs whole-project — it analyses cross-file dependencies."
         type: string
         default: ""
       phpstan-command:
-        description: "Shell command that runs PHPStan. It must forward its arguments to PHPStan. Leave empty for 'vendor/bin/phpstan analyse'."
+        description: "Shell command that runs PHPStan. Leave empty for 'vendor/bin/phpstan analyse'."
         type: string
         default: ""
       phpstan-level:
@@ -110,12 +114,14 @@ jobs:
         env:
           CHANGED_FILES: ${{ inputs.changed-files }}
           PHPCS_COMMAND: ${{ inputs.phpcs-command || 'vendor/bin/phpcs' }}
+          IGNORE_WARNINGS: ${{ inputs.phpcs-ignore-warnings }}
         run: |
           set -euo pipefail
           # phpcs-command is a command and runs as shell; the report flags are appended as "$@" so
           # they stay argv. A repo-root basepath keeps annotation paths right in a monorepo.
           report="$RUNNER_TEMP/phpcs.xml"
           args=(-q --report-full "--report-checkstyle=$report" "--cache=$RUNNER_TEMP/phpcs.cache" "--basepath=$GITHUB_WORKSPACE")
+          [ "$IGNORE_WARNINGS" != true ] || args+=(--runtime-set ignore_warnings_on_exit 1)
           # php-files also lists composer.json, composer.lock and the PHPStan config, so a
           # dependency or config change re-runs this job, and it can name files the change
           # deleted. PHPCS only takes PHP files that exist; when anything else changed, a
@@ -142,16 +148,16 @@ jobs:
           PHPSTAN_LEVEL: ${{ inputs.phpstan-level }}
         run: |
           set -eo pipefail
-          args=(--error-format=checkstyle)
+          args=()
           [ -z "$PHPSTAN_LEVEL" ] || args+=("--level=$PHPSTAN_LEVEL")
-          # PHPStan reports paths relative to working-dir, but annotations resolve from the repo root.
+          # On GitHub Actions PHPStan prints its own annotations, with paths relative to working-dir,
+          # but GitHub resolves them from the repo root.
           root="$(cd "$GITHUB_WORKSPACE" && pwd -P)/"
           prefix="$(pwd -P)/"
           prefix="${prefix#"$root"}"
-          case "$prefix" in /* | *[\|\&\\\<\>\"]*) prefix="" ;; esac
+          case "$prefix" in /* | *[\|\&\\]*) prefix="" ;; esac
           bash -eo pipefail -c "$PHPSTAN_COMMAND \"\$@\"" _ "${args[@]}" \
-            | sed "s|<file name=\"\([^/]\)|<file name=\"$prefix\1|" \
-            | cs2pr --graceful-warnings
+            | sed "s|^::error file=\([^/]\)|::error file=$prefix\1|"
 
       - name: Save lint caches
         if: ${{ !cancelled() && steps.composer.outcome == 'success' }}

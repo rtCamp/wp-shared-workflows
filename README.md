@@ -54,6 +54,9 @@ Node comes from `.nvmrc` in `working-dir`, then the repository root, falling bac
 `node-version` to override it. `wp-ci.yml` also forwards `php-version`, the Composer settings and a
 `*-command` input per job, each falling back to that job's default when left empty.
 
+PHPCS warnings are annotated but don't fail the job. Set `phpcs-ignore-warnings: false` to fail on
+warnings, unless your ruleset sets `ignore_warnings_on_exit` to `1`.
+
 JS tests use Jest by default. If your `test:js` script runs Vitest, set `test-js-runner: vitest`.
 The check name then ends in `Vitest` instead of `Jest`, so update any required status check that
 uses the old name.
@@ -72,7 +75,7 @@ you can copy as-is.
 | [`ci-detect-changes.yml`](.github/workflows/ci-detect-changes.yml) | Buckets changed files, exposes per-type counts and file lists | [example](examples/ci-detect-changes.yml) |
 | [`ci-lint-css.yml`](.github/workflows/ci-lint-css.yml) | Stylelint | [example](examples/ci-lint-css.yml) |
 | [`ci-lint-js.yml`](.github/workflows/ci-lint-js.yml) | ESLint + optional `package.json` validation and type-check | [example](examples/ci-lint-js.yml) |
-| [`ci-lint-php.yml`](.github/workflows/ci-lint-php.yml) | PHPCS and optional PHPStan, both annotated via `cs2pr`, with result caches | [example](examples/ci-lint-php.yml) |
+| [`ci-lint-php.yml`](.github/workflows/ci-lint-php.yml) | PHPCS and optional PHPStan, both annotated on the pull request, with result caches | [example](examples/ci-lint-php.yml) |
 | [`ci-test-js.yml`](.github/workflows/ci-test-js.yml) | Jest or Vitest | [example](examples/ci-test-js.yml) |
 | [`ci-test-php.yml`](.github/workflows/ci-test-php.yml) | PHPUnit, via `@wordpress/env` or standalone | [example](examples/ci-test-php.yml) |
 | [`ci-test-a11y.yml`](.github/workflows/ci-test-a11y.yml) | pa11y-ci WCAG2AA | [example](examples/ci-test-a11y.yml) |
