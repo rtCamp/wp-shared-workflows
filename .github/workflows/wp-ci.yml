@@ -73,7 +73,7 @@ on:
         type: string
         default: ""
       wp-tooling-ref:
-        description: "Version or range of @rtcamp/wp-tooling that detect-changes runs from npm. Leave empty for ^2."
+        description: "Version or range of @rtcamp/wp-tooling that detect-changes runs from npm. Leave empty for ^3."
         type: string
         default: ""
       gated-paths:
