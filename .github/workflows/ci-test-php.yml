@@ -31,7 +31,10 @@ on:
         type: string
         default: ""
       composer-flags:
-        description: "Flags passed to composer install. Leave empty for '--prefer-dist --no-scripts'; pass your own flags to run Composer scripts."
+        description: >-
+          Flags passed to composer install. Leave empty for '--prefer-dist --no-scripts'; pass your
+          own flags to run Composer scripts. With --no-scripts, a prefix-namespaces script in
+          composer.json still runs after install.
         type: string
         default: ""
       working-dir:
@@ -113,9 +116,11 @@ jobs:
         env:
           COMPOSER_FLAGS: ${{ inputs.composer-flags || '--prefer-dist --no-scripts' }}
         run: |
-          if [[ " $COMPOSER_FLAGS " == *" --no-scripts "* ]] \
+          flags=" $(tr -s '[:space:]' ' ' <<< "$COMPOSER_FLAGS") "
+          if [[ "$flags" == *" --no-scripts "* ]] \
             && jq -e '.scripts["prefix-namespaces"]' composer.json > /dev/null; then
-            composer prefix-namespaces
+            # A project that commits its prefixed copy can still pass when the script can't run.
+            composer prefix-namespaces || echo "::warning::composer prefix-namespaces failed."
           fi
 
       - name: Install npm dependencies
