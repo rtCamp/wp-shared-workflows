@@ -27,7 +27,7 @@ on:
         type: string
         default: "."
       wp-tooling-ref:
-        description: "Version or range of @rtcamp/wp-tooling to run from npm. Leave empty for ^2."
+        description: "Version or range of @rtcamp/wp-tooling to run from npm. Leave empty for ^3."
         type: string
         default: ""
     outputs:
@@ -100,7 +100,7 @@ jobs:
       - name: Install wp-tooling
         shell: bash
         env:
-          WP_TOOLING_VERSION: ${{ inputs.wp-tooling-ref || '^2' }}
+          WP_TOOLING_VERSION: ${{ inputs.wp-tooling-ref || '^3' }}
         run: |
           set -euo pipefail
           npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/wp-tooling" "@rtcamp/wp-tooling@$WP_TOOLING_VERSION"
