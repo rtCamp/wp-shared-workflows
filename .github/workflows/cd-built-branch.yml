@@ -354,6 +354,19 @@ jobs:
           working-directory: ${{ matrix.dir }}
           composer-options: ${{ matrix.composer-flags }}
 
+      # A project that prefixes its dependencies with Strauss only autoloads the prefixed
+      # names, so its `prefix-namespaces` script runs even when --no-scripts skipped it.
+      - name: Prefix namespaces
+        if: ${{ matrix.composer == 'true' }}
+        shell: bash
+        env:
+          COMPOSER_FLAGS: ${{ matrix.composer-flags }}
+        run: |
+          if [[ " $COMPOSER_FLAGS " == *" --no-scripts "* ]] \
+            && jq -e '.scripts["prefix-namespaces"]' composer.json > /dev/null; then
+            composer prefix-namespaces
+          fi
+
       - name: Install npm dependencies
         if: ${{ matrix.node == 'true' }}
         run: npm ci

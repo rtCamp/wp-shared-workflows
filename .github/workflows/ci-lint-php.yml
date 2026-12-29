@@ -86,6 +86,18 @@ jobs:
           working-directory: ${{ inputs.working-dir }}
           composer-options: ${{ inputs.composer-flags || '--prefer-dist --optimize-autoloader --no-scripts' }}
 
+      # A project that prefixes its dependencies with Strauss only autoloads the prefixed
+      # names, so its `prefix-namespaces` script runs even when --no-scripts skipped it.
+      - name: Prefix namespaces
+        shell: bash
+        env:
+          COMPOSER_FLAGS: ${{ inputs.composer-flags || '--prefer-dist --optimize-autoloader --no-scripts' }}
+        run: |
+          if [[ " $COMPOSER_FLAGS " == *" --no-scripts "* ]] \
+            && jq -e '.scripts["prefix-namespaces"]' composer.json > /dev/null; then
+            composer prefix-namespaces
+          fi
+
       - name: Resolve PHPStan tmpDir
         id: phpstan-tmp
         if: ${{ inputs.enable-phpstan }}
