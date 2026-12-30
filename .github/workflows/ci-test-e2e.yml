@@ -1,0 +1,238 @@
+name: CI / Test E2E
+
+# Playwright end-to-end tests against a wp-env site. With playground-preview it also uploads the
+# WordPress Playground bundle that ci-playground-preview.yml publishes, so the plugin is built once
+# for both.
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: "Runner for every job, as JSON: a label such as \"ubuntu-latest\" or a label list such as [\"self-hosted\"]. rtCamp private repos pass [\"self-hosted\"]."
+        type: string
+        default: '"ubuntu-latest"'
+      php-version:
+        description: "PHP version installed on the host for Composer. Leave empty for 8.3."
+        type: string
+        default: ""
+      node-version:
+        description: "Node.js version. Leave empty to read .nvmrc from working-dir, then the repo root, falling back to 22."
+        type: string
+        default: ""
+      working-dir:
+        description: "Directory holding package.json and composer.json, relative to the repo root."
+        type: string
+        default: "."
+      plugin-slug:
+        description: "Plugin folder name. When set, wp-env-config is rewritten to map this checkout to wp-content/plugins/<plugin-slug>. Required by playground-preview."
+        type: string
+        default: ""
+      build-command:
+        description: "Shell command that builds the production assets. Leave empty for 'npm run build:prod'."
+        type: string
+        default: ""
+      test-command:
+        description: "Shell command that runs the Playwright tests. Leave empty for 'npm run test:e2e'."
+        type: string
+        default: ""
+      wp-env-script:
+        description: "package.json script that wraps wp-env for the test site; 'start -- --update' and 'destroy -- --force' are appended. Leave empty for 'wp-env:test'."
+        type: string
+        default: ""
+      wp-env-config:
+        description: "wp-env config file that plugin-slug rewrites, relative to working-dir. Leave empty for '.wp-env.test.json'."
+        type: string
+        default: ""
+      report-path:
+        description: "Playwright output directory uploaded when the tests fail, relative to working-dir. Leave empty for 'tests/_output'."
+        type: string
+        default: ""
+      artifact-name:
+        description: "Name of the failure-report artifact. Set it per call when the workflow runs more than once in a run. Leave empty for 'playwright-report'."
+        type: string
+        default: ""
+      timeout-minutes:
+        description: "Job timeout in minutes."
+        type: number
+        default: 30
+      playground-preview:
+        description: "Also upload a WordPress Playground preview bundle for ci-playground-preview.yml (pull_request events only, after the tests pass). Requires plugin-slug."
+        type: boolean
+        default: false
+      bundle-command:
+        description: "Shell command that creates the plugin zip, used only when playground-preview is true. Leave empty for 'npm run plugin-zip'."
+        type: string
+        default: ""
+      bundle-path:
+        description: "Zip produced by bundle-command, relative to working-dir. Leave empty for '<plugin-slug>.zip'."
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  test-e2e:
+    name: Playwright E2E
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-dir }}
+    env:
+      WP_ENV_PORT: 8889
+      WP_ENV_SCRIPT: ${{ inputs.wp-env-script || 'wp-env:test' }}
+      # Pinned and checksum-verified; installed only on runners without Compose v2.
+      COMPOSE_VERSION: "5.7.2"
+      COMPOSE_SHA256: "e14235d9c622c5bd57eb8adeed4a0f7308c7f3862e6812dd843f6fe27f1307cc"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # wp-env needs Compose v2, which rtCamp's self-hosted runner image lacks.
+      - name: Install Docker Compose if missing
+        run: |
+          set -euo pipefail
+          if docker compose version >/dev/null 2>&1; then
+            docker compose version
+            exit 0
+          fi
+          plugins="$HOME/.docker/cli-plugins"
+          mkdir -p "$plugins"
+          curl -sSfL -o "$RUNNER_TEMP/docker-compose" \
+            "https://github.com/docker/compose/releases/download/v${COMPOSE_VERSION}/docker-compose-linux-x86_64"
+          echo "${COMPOSE_SHA256}  $RUNNER_TEMP/docker-compose" | sha256sum -c -
+          install -m 0755 "$RUNNER_TEMP/docker-compose" "$plugins/docker-compose"
+          docker compose version
+
+      # On rtCamp's self-hosted (ARC) runners the Docker daemon runs in a sidecar that shares only
+      # the work volume, so the files wp-env bind-mounts must live there. RUNNER_TEMP is inside the
+      # work volume on every runner type.
+      - name: Keep wp-env files on the work volume
+        run: echo "WP_ENV_HOME=${RUNNER_TEMP}/wp-env" >> "$GITHUB_ENV"
+
+      # Node version: the input, else .nvmrc (working-dir, then repo root), else 22.
+      - name: Resolve Node.js version
+        id: node
+        env:
+          NODE_VERSION: ${{ inputs.node-version }}
+          WORKING_DIR: ${{ inputs.working-dir }}
+        working-directory: .
+        run: |
+          set -euo pipefail
+          # setup-node reads the file path from the repo root.
+          if [ -n "$NODE_VERSION" ]; then
+            echo "version=$NODE_VERSION" >> "$GITHUB_OUTPUT"
+          elif [ -s "$GITHUB_WORKSPACE/$WORKING_DIR/.nvmrc" ]; then
+            echo "file=$WORKING_DIR/.nvmrc" >> "$GITHUB_OUTPUT"
+          elif [ -s "$GITHUB_WORKSPACE/.nvmrc" ]; then
+            echo "file=.nvmrc" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=22" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # 2.40.0
+        with:
+          php-version: ${{ inputs.php-version || '8.3' }}
+          coverage: none
+          tools: composer
+
+      - name: Install Composer dependencies
+        uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda  # 4.0.0
+        with:
+          working-directory: ${{ inputs.working-dir }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af  # v4.1.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          node-version-file: ${{ steps.node.outputs.file }}
+          cache: npm
+          # setup-node is a JS action: without this it looks for the lockfile at the repo root.
+          cache-dependency-path: ${{ inputs.working-dir != '.' && format('{0}/package-lock.json', inputs.working-dir) || '' }}
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build production assets
+        env:
+          BUILD_COMMAND: ${{ inputs.build-command || 'npm run build:prod' }}
+        run: bash -eo pipefail -c "$BUILD_COMMAND"
+
+      - name: Map the plugin folder in the wp-env config
+        if: inputs.plugin-slug != ''
+        env:
+          PLUGIN_SLUG: ${{ inputs.plugin-slug }}
+          WP_ENV_CONFIG: ${{ inputs.wp-env-config || '.wp-env.test.json' }}
+        run: |
+          set -euo pipefail
+          jq --arg path "$PWD" --arg slug "$PLUGIN_SLUG" \
+            'del(.plugins) | .mappings["wp-content/plugins/" + $slug] = $path' \
+            "$WP_ENV_CONFIG" > "${WP_ENV_CONFIG}.tmp"
+          mv "${WP_ENV_CONFIG}.tmp" "$WP_ENV_CONFIG"
+          cat "$WP_ENV_CONFIG"
+
+      # Image pulls fail now and then, so the first start gets two retries.
+      - name: Start wp-env
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3; do
+            if npm run "$WP_ENV_SCRIPT" start -- --update; then
+              exit 0
+            fi
+            echo "::warning::wp-env start failed (attempt $attempt of 3)"
+            sleep 15
+          done
+          exit 1
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+
+      - name: Run Playwright tests
+        env:
+          TEST_COMMAND: ${{ inputs.test-command || 'npm run test:e2e' }}
+        run: bash -eo pipefail -c "$TEST_COMMAND"
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ${{ inputs.artifact-name || 'playwright-report' }}
+          path: ${{ inputs.working-dir }}/${{ inputs.report-path || 'tests/_output' }}
+          retention-days: 2
+          if-no-files-found: ignore
+
+      # Matches the bundle layout of WordPress/action-wp-playground-pr-preview's preview-build.yml (v4).
+      - name: Create Playground preview bundle
+        if: inputs.playground-preview && github.event_name == 'pull_request'
+        env:
+          BUNDLE_COMMAND: ${{ inputs.bundle-command || 'npm run plugin-zip' }}
+          BUNDLE_PATH: ${{ inputs.bundle-path }}
+          PLUGIN_SLUG: ${{ inputs.plugin-slug }}
+        run: |
+          set -eo pipefail
+          if [ -z "$PLUGIN_SLUG" ]; then
+            echo "::error::playground-preview requires plugin-slug"
+            exit 1
+          fi
+          bash -eo pipefail -c "$BUNDLE_COMMAND"
+          mkdir -p wp-playground-preview-bundle/zips
+          cp "${BUNDLE_PATH:-${PLUGIN_SLUG}.zip}" "wp-playground-preview-bundle/zips/${PLUGIN_SLUG}.zip"
+
+      # ci-playground-preview.yml finds the PR from this name, so keep it in step with that workflow.
+      - name: Upload Playground preview bundle
+        if: inputs.playground-preview && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: wp-playground-preview-pr${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: ${{ inputs.working-dir }}/wp-playground-preview-bundle/
+          if-no-files-found: error
+          # Only needed until ci-playground-preview.yml publishes it.
+          retention-days: 7
+
+      - name: Stop wp-env
+        if: always()
+        run: npm run "$WP_ENV_SCRIPT" destroy -- --force || true
