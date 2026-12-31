@@ -37,8 +37,8 @@ on:
         default: ""
       composer-flags:
         description: >-
-          Flags passed to `composer install`. Leave empty for '--prefer-dist --optimize-autoloader
-          --no-scripts'; pass your own flags to run Composer scripts. With --no-scripts, a prefix-namespaces script in composer.json still runs after install.
+          Flags passed to `composer install`. Leave empty for '--prefer-dist
+          --optimize-autoloader'; add --no-scripts to your own flags to skip Composer scripts.
         type: string
         default: ""
       validate-composer:
@@ -84,21 +84,7 @@ jobs:
         uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda  # 4.0.0
         with:
           working-directory: ${{ inputs.working-dir }}
-          composer-options: ${{ inputs.composer-flags || '--prefer-dist --optimize-autoloader --no-scripts' }}
-
-      # A project that prefixes its dependencies with Strauss only autoloads the prefixed
-      # names, so its `prefix-namespaces` script runs even when --no-scripts skipped it.
-      - name: Prefix namespaces
-        shell: bash
-        env:
-          COMPOSER_FLAGS: ${{ inputs.composer-flags || '--prefer-dist --optimize-autoloader --no-scripts' }}
-        run: |
-          flags=" $(tr -s '[:space:]' ' ' <<< "$COMPOSER_FLAGS") "
-          if [[ "$flags" == *" --no-scripts "* ]] \
-            && jq -e '.scripts["prefix-namespaces"]' composer.json > /dev/null; then
-            # A project that commits its prefixed copy can still pass when the script can't run.
-            composer prefix-namespaces || echo "::warning::composer prefix-namespaces failed."
-          fi
+          composer-options: ${{ inputs.composer-flags || '--prefer-dist --optimize-autoloader' }}
 
       - name: Resolve PHPStan tmpDir
         id: phpstan-tmp

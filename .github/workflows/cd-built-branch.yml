@@ -59,12 +59,9 @@ on:
         type: string
         default: "8.3"
       composer-flags:
-        description: >-
-          Flags passed to composer install. Drop --no-scripts to run Composer scripts. With
-          --no-scripts, a prefix-namespaces script in composer.json still runs after install; add
-          its output directory to publish-paths if it isn't vendor/.
+        description: "Flags passed to composer install. Add --no-scripts to skip Composer scripts."
         type: string
-        default: "--no-dev --prefer-dist --optimize-autoloader --no-scripts"
+        default: "--no-dev --prefer-dist --optimize-autoloader"
       build-command:
         description: "Shell command that produces the production build, run in each target's dir. Empty defaults to 'npm run build:prod'. Only run for targets that have a package-lock.json."
         type: string
@@ -356,21 +353,6 @@ jobs:
         with:
           working-directory: ${{ matrix.dir }}
           composer-options: ${{ matrix.composer-flags }}
-
-      # A project that prefixes its dependencies with Strauss only autoloads the prefixed
-      # names, so its `prefix-namespaces` script runs even when --no-scripts skipped it.
-      - name: Prefix namespaces
-        if: ${{ matrix.composer == 'true' }}
-        shell: bash
-        env:
-          COMPOSER_FLAGS: ${{ matrix.composer-flags }}
-        run: |
-          flags=" $(tr -s '[:space:]' ' ' <<< "$COMPOSER_FLAGS") "
-          if [[ "$flags" == *" --no-scripts "* ]] \
-            && jq -e '.scripts["prefix-namespaces"]' composer.json > /dev/null; then
-            # A project that commits its prefixed copy can still pass when the script can't run.
-            composer prefix-namespaces || echo "::warning::composer prefix-namespaces failed."
-          fi
 
       - name: Install npm dependencies
         if: ${{ matrix.node == 'true' }}
