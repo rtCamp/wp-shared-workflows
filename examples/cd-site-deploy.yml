@@ -1,0 +1,22 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    uses: rtCamp/wp-shared-workflows/.github/workflows/cd-site-deploy.yml@v1
+    with:
+      node-build-directory: themes/acme-theme
+      node-build-command: npm ci && npm run build:prod
+      php-build-command: composer install --no-dev --no-interaction
+      slack-channel: acme-deploys
+    secrets:
+      ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
+      composer-auth: ${{ secrets.COMPOSER_AUTH }}
+      slack-webhook: ${{ secrets.SLACK_WEBHOOK }}
